@@ -1,4 +1,8 @@
-"""asyncio + httpx 기반 비동기 수집 모듈."""
+"""asyncio + httpx 기반 비동기 수집 모듈.
+
+3개 API를 asyncio.gather()로 동시에 호출한다.
+순차 호출 대비 소요 시간을 비교할 수 있도록 fetch_all_sequential()도 함께 제공한다.
+"""
 
 from __future__ import annotations
 
@@ -74,3 +78,22 @@ async def fetch_all_concurrent() -> tuple[dict[str, Any], float]:
 
     # 요청 순서와 gather 결과 순서는 동일하므로 zip으로 안전하게 매핑한다.
     return {name: data for (name, _), data in zip(targets, results, strict=True)}, elapsed
+
+
+async def fetch_all_sequential() -> float:
+    """비교용 순차 수집. 소요 시간(초)만 반환한다.
+
+    동시 수집의 효과를 수치로 보여주기 위한 벤치마크 목적의 함수다.
+    """
+    targets = [
+        ("weather", WEATHER_URL),
+        ("country", COUNTRY_URL),
+        ("ip", IP_URL),
+    ]
+
+    started = time.perf_counter()
+    async with httpx.AsyncClient(timeout=HTTP_TIMEOUT) as client:
+        for name, url in targets:
+            # await를 하나씩 걸기 때문에 앞 요청이 끝나야 다음 요청이 시작된다.
+            await fetch_json(client, name, url)
+    return time.perf_counter() - started
