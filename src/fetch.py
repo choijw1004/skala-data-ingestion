@@ -8,7 +8,7 @@ from typing import Any
 
 import httpx
 
-from src.config import HTTP_TIMEOUT, MAX_RETRIES
+from src.config import COUNTRY_URL, HTTP_TIMEOUT, IP_URL, MAX_RETRIES, WEATHER_URL
 
 
 async def fetch_json(
@@ -52,7 +52,25 @@ async def fetch_json(
     raise httpx.HTTPError(f"{name} 수집 실패: {last_error!r}")
 
 
-async def fetch_one(name: str, url: str) -> dict[str, Any]:
-    """클라이언트 생성부터 수집까지 단독으로 수행한다(동작 확인용)."""
+async def fetch_all_concurrent() -> tuple[dict[str, Any], float]:
+    """3개 API를 asyncio.gather()로 동시에 수집한다.
+
+    Returns:
+        (API 별칭 -> 원본 JSON 딕셔너리, 총 소요 시간(초))
+    """
+    targets = [
+        ("weather", WEATHER_URL),
+        ("country", COUNTRY_URL),
+        ("ip", IP_URL),
+    ]
+
+    started = time.perf_counter()
     async with httpx.AsyncClient(timeout=HTTP_TIMEOUT) as client:
-        return await fetch_json(client, name, url)
+        # gather로 3개 코루틴을 한 번에 스케줄링 -> 네트워크 대기 시간이 겹쳐진다.
+        results = await asyncio.gather(
+            *(fetch_json(client, name, url) for name, url in targets)
+        )
+    elapsed = time.perf_counter() - started
+
+    # 요청 순서와 gather 결과 순서는 동일하므로 zip으로 안전하게 매핑한다.
+    return {name: data for (name, _), data in zip(targets, results, strict=True)}, elapsed
