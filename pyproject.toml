@@ -1,0 +1,14 @@
+# 프로젝트 도구 설정 (ruff / pytest)
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+# E,W: pycodestyle / F: pyflakes / I: import 정렬 / B: bugbear / UP: 최신 문법
+select = ["E", "W", "F", "I", "B", "UP"]
+
+[tool.pytest.ini_options]
+# 프로젝트 루트를 import 경로에 포함시켜 `from src...` 임포트가 동작하게 한다.
+pythonpath = ["."]
+testpaths = ["tests"]
