@@ -40,7 +40,7 @@ pytest -q                          # 테스트
 ruff check .                       # 스타일 검사
 ```
 
-## 4. 실행 결과 (측정 환경: macOS, Python 3.14)
+## 4. 실행 결과 (측정 환경: macOS(Apple Silicon M3 Pro, Python 3.14)
 
 ### 4-1. 비동기 수집
 
