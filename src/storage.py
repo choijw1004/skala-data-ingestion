@@ -1,8 +1,4 @@
-"""CSV / Parquet 저장 및 읽기·쓰기 성능 비교 모듈.
-
-동일한 DataFrame을 두 형식으로 저장한 뒤
-쓰기 시간 / 읽기 시간 / 파일 크기를 측정해 비교표로 출력한다.
-"""
+"""검증 통과 데이터의 CSV / Parquet 저장 및 성능 비교."""
 
 from __future__ import annotations
 
@@ -15,13 +11,13 @@ from pydantic import BaseModel
 
 from src.config import DATA_DIR
 
-# 측정 노이즈를 줄이기 위해 동일 작업을 반복 실행하고 평균을 낸다.
+# 단발 측정은 편차가 커서 다회 평균 사용
 REPEAT = 5
 
 
 @dataclass
 class BenchmarkResult:
-    """단일 (데이터셋, 형식) 조합에 대한 성능 측정 결과."""
+    """(데이터셋, 포맷) 한 조합의 측정값."""
 
     dataset: str
     fmt: str
@@ -32,20 +28,15 @@ class BenchmarkResult:
 
 
 def records_to_dataframe(records: list[BaseModel]) -> pd.DataFrame:
-    """Pydantic 모델 리스트를 DataFrame으로 변환한다.
-
-    model_dump()로 파이썬 기본 타입 딕셔너리를 얻은 뒤 DataFrame을 구성한다.
-    """
+    """Pydantic 모델 목록을 DataFrame으로 변환."""
     return pd.DataFrame([r.model_dump() for r in records])
 
 
 def _measure(func, repeat: int = REPEAT) -> float:
-    """func를 repeat회 실행하고 평균 소요 시간(초)을 반환한다.
-
-    첫 호출에는 라이브러리 지연 임포트(pyarrow 등) 비용이 섞이므로
-    측정 전에 워밍업으로 1회 실행해 순수 I/O 시간만 비교되도록 한다.
-    """
-    func()  # 워밍업 (측정에서 제외)
+    """func를 repeat회 실행한 평균 소요 시간(초)."""
+    # 워밍업. 초기엔 이 호출이 없어 Parquet 쓰기가 154ms로 측정됐는데,
+    # 첫 호출에 딸려오는 pyarrow import 비용이 평균에 섞인 탓이었음
+    func()
 
     total = 0.0
     for _ in range(repeat):
@@ -56,14 +47,14 @@ def _measure(func, repeat: int = REPEAT) -> float:
 
 
 def save_and_benchmark(df: pd.DataFrame, dataset: str) -> list[BenchmarkResult]:
-    """DataFrame을 CSV와 Parquet으로 저장하면서 읽기/쓰기 시간을 측정한다.
+    """두 포맷으로 저장하며 읽기/쓰기 시간과 파일 크기 측정.
 
     Args:
         df: 저장할 데이터
-        dataset: 파일 이름에 사용할 데이터셋 이름 (예: "weather")
+        dataset: 파일명에 사용할 이름 (예: "weather")
 
     Returns:
-        CSV / Parquet 각각의 측정 결과 리스트
+        CSV, Parquet 순서의 측정 결과
     """
     DATA_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -72,8 +63,7 @@ def save_and_benchmark(df: pd.DataFrame, dataset: str) -> list[BenchmarkResult]:
 
     results: list[BenchmarkResult] = []
 
-    # --- CSV ---
-    # index=False: pandas 기본 인덱스가 불필요한 컬럼으로 저장되는 것을 방지
+    # index=False 누락 시 이름 없는 인덱스 컬럼이 함께 저장됨
     csv_write = _measure(lambda: df.to_csv(csv_path, index=False))
     csv_read = _measure(lambda: pd.read_csv(csv_path))
     results.append(
@@ -87,8 +77,6 @@ def save_and_benchmark(df: pd.DataFrame, dataset: str) -> list[BenchmarkResult]:
         )
     )
 
-    # --- Parquet ---
-    # 컬럼 지향 + 압축 포맷이라 일반적으로 용량이 작고 읽기가 빠르다.
     pq_write = _measure(lambda: df.to_parquet(parquet_path, engine="pyarrow", index=False))
     pq_read = _measure(lambda: pd.read_parquet(parquet_path, engine="pyarrow"))
     results.append(
@@ -106,7 +94,7 @@ def save_and_benchmark(df: pd.DataFrame, dataset: str) -> list[BenchmarkResult]:
 
 
 def print_benchmark_table(results: list[BenchmarkResult]) -> None:
-    """측정 결과를 정렬된 표 형태로 콘솔에 출력한다."""
+    """측정 결과를 표 형태로 출력."""
     header = (
         f"{'dataset':<16}{'format':<10}{'rows':>6}"
         f"{'write(ms)':>12}{'read(ms)':>12}{'size(KB)':>12}"
@@ -119,7 +107,7 @@ def print_benchmark_table(results: list[BenchmarkResult]) -> None:
             f"{r.write_sec * 1000:>12.3f}{r.read_sec * 1000:>12.3f}{r.size_kb:>12.2f}"
         )
 
-    # 데이터셋별로 CSV 대비 Parquet의 상대 성능을 요약한다.
+    # 절대 시간만으로는 체감이 어려워 배수도 함께 산출
     print("\n[요약] CSV 대비 Parquet 배수 (1보다 크면 Parquet이 유리)")
     by_dataset: dict[str, dict[str, BenchmarkResult]] = {}
     for r in results:

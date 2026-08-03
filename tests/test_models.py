@@ -1,7 +1,6 @@
-"""Pydantic v2 스키마 검증 테스트.
+"""스키마 검증 테스트.
 
-정상 데이터는 통과하고, 타입/범위/규칙을 위반한 데이터는
-ValidationError가 발생하는지를 확인한다.
+정상 값은 통과, 타입/범위/규칙 위반 값은 ValidationError 발생을 확인.
 """
 
 from __future__ import annotations
@@ -12,32 +11,30 @@ from pydantic import ValidationError
 from src.models import CountryRecord, IpRecord, WeatherRecord
 from src.validate import parse_ip, parse_weather
 
-# ----------------------------------------------------------------------
-# WeatherRecord
-# ----------------------------------------------------------------------
+# --- WeatherRecord ---
 
 
 def test_weather_record_valid() -> None:
-    """정상 값은 검증을 통과하고 time이 datetime으로 파싱된다."""
     record = WeatherRecord(
         time="2026-08-03T00:00",
         temperature_2m=27.5,
         precipitation_probability=30,
     )
     assert record.temperature_2m == 27.5
+    # 문자열로 투입했지만 datetime으로 변환된 상태여야 함
     assert record.time.year == 2026
 
 
 @pytest.mark.parametrize(
     "field, value",
     [
-        ("precipitation_probability", 150),  # 상한(100) 초과
-        ("precipitation_probability", -1),  # 하한(0) 미만
-        ("temperature_2m", 999.0),  # 물리적 상한 초과
+        ("precipitation_probability", 150),
+        ("precipitation_probability", -1),
+        ("temperature_2m", 999.0),
     ],
 )
 def test_weather_record_out_of_range(field: str, value: object) -> None:
-    """범위를 벗어난 값은 ValidationError가 발생한다."""
+    """범위 밖 값은 필터링."""
     payload = {
         "time": "2026-08-03T00:00",
         "temperature_2m": 27.5,
@@ -49,7 +46,7 @@ def test_weather_record_out_of_range(field: str, value: object) -> None:
 
 
 def test_weather_record_wrong_type() -> None:
-    """숫자로 변환할 수 없는 문자열은 타입 오류로 걸러진다."""
+    """숫자로 변환 불가한 문자열은 타입 오류."""
     with pytest.raises(ValidationError):
         WeatherRecord(
             time="2026-08-03T00:00",
@@ -59,7 +56,7 @@ def test_weather_record_wrong_type() -> None:
 
 
 def test_weather_record_extra_field_forbidden() -> None:
-    """모델에 정의되지 않은 필드가 있으면 오류로 처리된다(extra='forbid')."""
+    """extra='forbid'이므로 미정의 필드 유입 시 예외."""
     with pytest.raises(ValidationError):
         WeatherRecord(
             time="2026-08-03T00:00",
@@ -69,13 +66,10 @@ def test_weather_record_extra_field_forbidden() -> None:
         )
 
 
-# ----------------------------------------------------------------------
-# CountryRecord
-# ----------------------------------------------------------------------
+# --- CountryRecord ---
 
 
 def test_country_record_valid() -> None:
-    """Countries.dev 응답 형태의 정상 데이터가 통과하는지 확인한다."""
     record = CountryRecord(
         alpha3Code="KOR",
         name="Korea (Republic of)",
@@ -90,7 +84,6 @@ def test_country_record_valid() -> None:
 
 
 def test_country_record_negative_population() -> None:
-    """인구가 음수면 ValidationError가 발생한다."""
     with pytest.raises(ValidationError):
         CountryRecord(
             alpha3Code="KOR",
@@ -104,7 +97,7 @@ def test_country_record_negative_population() -> None:
 
 
 def test_country_record_invalid_alpha3() -> None:
-    """alpha3Code 커스텀 validator(대문자 3글자)가 동작하는지 확인한다."""
+    """길이는 3이지만 숫자 혼입. 커스텀 validator가 차단해야 함."""
     with pytest.raises(ValidationError):
         CountryRecord(
             alpha3Code="ko1",
@@ -117,13 +110,11 @@ def test_country_record_invalid_alpha3() -> None:
         )
 
 
-# ----------------------------------------------------------------------
-# IpRecord
-# ----------------------------------------------------------------------
+# --- IpRecord ---
 
 
 def test_ip_record_fail_status_rejected() -> None:
-    """ip-api가 status='fail'을 반환하면 검증을 통과하지 못한다."""
+    """ip-api는 실패해도 200 응답이므로 status로 판별 필요."""
     with pytest.raises(ValidationError):
         IpRecord(
             status="fail",
@@ -139,7 +130,6 @@ def test_ip_record_fail_status_rejected() -> None:
 
 
 def test_ip_record_latitude_out_of_range() -> None:
-    """위도가 유효 범위(-90~90)를 벗어나면 오류가 발생한다."""
     with pytest.raises(ValidationError):
         IpRecord(
             status="success",
@@ -154,13 +144,11 @@ def test_ip_record_latitude_out_of_range() -> None:
         )
 
 
-# ----------------------------------------------------------------------
-# parse_* (레코드 단위 예외 처리)
-# ----------------------------------------------------------------------
+# --- parse_* 의 실패 처리 ---
 
 
 def test_parse_weather_partial_failure() -> None:
-    """일부 레코드가 깨져도 나머지는 정상 수집되고 실패 내역이 반환된다."""
+    """1건이 손상돼도 나머지는 유지."""
     raw = {
         "hourly": {
             "time": ["2026-08-03T00:00", "2026-08-03T01:00"],
@@ -174,7 +162,7 @@ def test_parse_weather_partial_failure() -> None:
 
 
 def test_parse_weather_length_mismatch() -> None:
-    """hourly 배열 길이가 다르면 구조 오류로 ValueError를 발생시킨다."""
+    """배열 길이 불일치는 행이 아닌 응답 문제이므로 즉시 예외."""
     raw = {
         "hourly": {
             "time": ["2026-08-03T00:00", "2026-08-03T01:00"],
@@ -187,7 +175,7 @@ def test_parse_weather_length_mismatch() -> None:
 
 
 def test_parse_ip_returns_failure_on_bad_payload() -> None:
-    """필수 필드가 누락되면 예외를 던지지 않고 실패 내역으로 반환한다."""
+    """필드가 비어도 예외 대신 실패 목록으로 반환."""
     records, failures = parse_ip({"status": "success"})
     assert records == []
     assert len(failures) == 1
